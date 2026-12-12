@@ -1,2 +1,2 @@
-from .utils import RewardTracker, generate_bandit_schedule, draw_bandit_reward, get_fallback_choice
+from .utils import RewardTracker, block_conditions
 from .run_trial import run_trial

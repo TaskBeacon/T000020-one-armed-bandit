@@ -19,6 +19,7 @@ class TaskSamplerResponder:
     rt_mean_s: float = 0.45
     rt_sd_s: float = 0.08
     rt_min_s: float = 0.15
+    timeout_trials: tuple[int, ...] = ()
 
     def __post_init__(self) -> None:
         self._rng: Any = None
@@ -67,12 +68,14 @@ class TaskSamplerResponder:
         factors = dict(obs.task_factors or {})
         phase = str(obs.phase or factors.get("stage") or "").strip().lower()
 
-        if phase not in {"bandit_choice", "anticipation"}:
+        if phase != "bandit_choice":
             if "space" in valid_keys:
                 key = "space"
             else:
                 key = valid_keys[0]
             return Action(key=key, rt_s=rt, meta={"source": "bandit_sampler", "phase": phase, "kind": "continue"})
+        if int(obs.trial_id) in self.timeout_trials:
+            return Action(key=None, rt_s=None, meta={"source": "bandit_sampler", "reason": "planned_timeout"})
         p_left = self._clip_prob(factors.get("p_left", 0.5))
         p_right = self._clip_prob(factors.get("p_right", 0.5))
 

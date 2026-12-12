@@ -19,9 +19,10 @@ from psyflow import (
     load_config,
     parse_task_run_options,
     runtime_context,
+    reset_trial_counter,
 )
 
-from src import RewardTracker, generate_bandit_schedule, run_trial
+from src import RewardTracker, block_conditions, run_trial
 
 MODES = ("human", "qa", "sim")
 DEFAULT_CONFIG_BY_MODE = {
@@ -62,6 +63,10 @@ def run(options: TaskRunOptions):
         if options.mode in ("qa", "sim") and output_dir is not None:
             settings.save_path = str(output_dir)
         settings.add_subinfo(subject_data)
+        settings.run_mode = options.mode
+        reset_trial_counter()
+        if options.mode == "sim":
+            settings.res_file = str(output_dir / "sim_trace.csv")
 
         # In QA mode, force deterministic artifact locations.
         if options.mode == "qa" and output_dir is not None:
@@ -74,6 +79,14 @@ def run(options: TaskRunOptions):
         condition_generation = cfg.get("condition_generation_config", {})
         settings.no_choice_policy = str(condition_generation.get("no_choice_policy", "random"))
 
+        labels, settings.bandit_probabilities = block_conditions(
+            condition_generation["block_probabilities"], settings.total_blocks
+        )
+        if settings.no_choice_policy not in ("random", "left", "right"):
+            raise ValueError("Invalid no_choice_policy")
+        if settings.left_key == settings.right_key:
+            raise ValueError("Choice keys must differ")
+
         # 5. Setup triggers
         settings.triggers = cfg["trigger_config"]
         trigger_runtime = initialize_triggers(mock=True) if options.mode in ("qa", "sim") else initialize_triggers(cfg)
@@ -83,7 +96,8 @@ def run(options: TaskRunOptions):
 
         # 7. Setup stimulus bank
         stim_bank = StimBank(win, cfg["stim_config"])
-        if options.mode not in ("qa", "sim"):
+        use_voice = options.mode == "human" and settings.voice_enabled
+        if use_voice:
             stim_bank = stim_bank.convert_to_voice("instruction_text")
         stim_bank = stim_bank.preload_all()
 
@@ -96,21 +110,14 @@ def run(options: TaskRunOptions):
         instr = StimUnit("instruction_text", win, kb, runtime=trigger_runtime).add_stim(
             stim_bank.get("instruction_text")
         )
-        if options.mode not in ("qa", "sim"):
+        if use_voice:
             instr.add_stim(stim_bank.get("instruction_text_voice"))
         instr.wait_and_continue()
 
         all_data = []
         for block_i in range(settings.total_blocks):
             if options.mode not in ("qa", "sim"):
-                count_down(win, 3, color="black")
-
-            planned_conditions = generate_bandit_schedule(
-                block_idx=block_i,
-                n_trials=int(settings.trials_per_block),
-                seed=int(settings.block_seed[block_i]),
-                block_probabilities=condition_generation.get("block_probabilities", []),
-            )
+                count_down(win, 3, color="white", height=48)
 
             block = (
                 BlockUnit(
@@ -120,7 +127,7 @@ def run(options: TaskRunOptions):
                     window=win,
                     keyboard=kb,
                 )
-                .add_condition(planned_conditions)
+                .generate_conditions(condition_labels=[labels[block_i]], order="sequential")
                 .on_start(lambda b: trigger_runtime.send(settings.triggers.get("block_onset")))
                 .on_end(lambda b: trigger_runtime.send(settings.triggers.get("block_end")))
                 .run_trial(
@@ -138,42 +145,24 @@ def run(options: TaskRunOptions):
 
             block_trials = block.get_all_data()
             n_block = max(1, len(block_trials))
-            left_rate = sum(1 for trial in block_trials if trial.get("choice_side") == "left") / n_block
-            win_rate = sum(1 for trial in block_trials if trial.get("reward_win", False)) / n_block
-            accuracy = sum(1 for trial in block_trials if not trial.get("choice_forced", False)) / n_block
-            block_score = sum(int(trial.get("reward_delta", 0) or 0) for trial in block_trials)
-            
+            accuracy = sum(trial["choice_made"] for trial in block_trials) / n_block
+
             StimUnit("block", win, kb, runtime=trigger_runtime).add_stim(
                 stim_bank.get_and_format(
                     "block_break",
                     block_num=block_i + 1,
                     total_blocks=settings.total_blocks,
                     accuracy=accuracy,
-                    left_rate=left_rate,
-                    win_rate=win_rate,
-                    total_score=block_score,
+                    total_score=reward_tracker.cumulative_reward,
                 )
             ).wait_and_continue()
 
-        final_score = sum(int(trial.get("reward_delta", 0) or 0) for trial in all_data)
-        n_all = max(1, len(all_data))
-        final_left_rate = sum(1 for trial in all_data if trial.get("choice_side") == "left") / n_all
-        final_win_rate = sum(1 for trial in all_data if trial.get("reward_win", False)) / n_all
-        
+        pd.DataFrame(all_data).to_csv(settings.res_file, index=False)
         StimUnit("goodbye", win, kb, runtime=trigger_runtime).add_stim(
-            stim_bank.get_and_format(
-                "good_bye",
-                total_score=final_score,
-                left_rate=f"{final_left_rate:.1%}",
-                win_rate=f"{final_win_rate:.1%}",
-            )
+            stim_bank.get_and_format("good_bye", total_score=reward_tracker.cumulative_reward)
         ).wait_and_continue(terminate=True)
 
         trigger_runtime.send(settings.triggers.get("exp_end"))
-
-        df = pd.DataFrame(all_data)
-        df.to_csv(settings.res_file, index=False)
-
         trigger_runtime.close()
         core.quit()
 

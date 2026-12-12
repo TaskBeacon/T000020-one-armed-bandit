@@ -42,6 +42,7 @@ task:
   reward_loss: 0
   delta: 10
   seed_mode: same_across_sub
+  overall_seed: 2025
 timing:
   pre_choice_fixation_duration: 0.3
   bandit_choice_duration: 1.2
@@ -58,14 +59,16 @@ stimuli:
   instruction_text:
     type: text
     font: SimHei
-    text: '单臂老虎机学习任务
+    text: '双选项老虎机学习任务
 
 
       每一试次请在左右两台机器中选择一台。
 
       按 F 选左侧，按 J 选右侧。
 
-      系统会给出中奖或未中奖反馈，请持续学习更优选项。
+      中奖得 10 分，未中奖得 0 分。请尽量多得分。
+
+      超时后系统会随机代选，结果也计入总分。
 
 
       按空格键开始。'
@@ -156,7 +159,15 @@ stimuli:
     height: 36
     pos:
     - 0
-    - 210
+    - 240
+    wrapWidth: 980
+  forced_prompt:
+    type: text
+    font: SimHei
+    text: 超时，系统代选：{choice_label}
+    color: yellow
+    height: 36
+    pos: [0, 240]
     wrapWidth: 980
   feedback_win:
     type: text
@@ -181,9 +192,9 @@ stimuli:
     font: SimHei
     text: '区块 {block_num}/{total_blocks}
 
-      记录率：{accuracy:.2%}
+      自主作答率：{accuracy:.2%}
 
-      当前分数：{total_score}
+      累计总分：{total_score}
 
 
       按空格键继续'
@@ -230,8 +241,6 @@ condition_generation:
   - left: 0.25
     right: 0.75
   no_choice_policy: random
-  randomize_within_block: false
-  enable_logging: true
 sim:
   output_dir: outputs/sim
   seed: 0

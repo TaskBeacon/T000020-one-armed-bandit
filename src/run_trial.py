@@ -1,9 +1,8 @@
 from __future__ import annotations
 from functools import partial
-import random
 
 from psyflow import StimUnit, set_trial_context, next_trial_id
-from .utils import draw_bandit_reward, get_fallback_choice
+from .utils import draw_bandit_reward, get_fallback_choice, trial_rngs
 
 
 def _stim_text(stim_bank, stim_id: str) -> str:
@@ -27,15 +26,16 @@ def run_trial(
 ):
     """Run one one-armed-bandit trial."""
     trial_id = next_trial_id()
-    # condition is (p_left, p_right)
-    p_left, p_right = float(condition[0]), float(condition[1])
-    cond_id = f"L{int(round(p_left * 100)):02d}_R{int(round(p_right * 100)):02d}"
+    cond_id = condition
+    p_left, p_right = settings.bandit_probabilities[cond_id]
     block_seed = int(settings.block_seed[int(block_idx or 0)])
     trial_seed = (block_seed * 1000) + int(trial_id)
-    fallback_rng = random.Random(trial_seed + 17)
-    reward_rng = random.Random(trial_seed + 31)
+    fallback_rng, reward_rng = trial_rngs(trial_seed)
     
     trial_data = {
+        "subject_id": settings.subject_id,
+        "run_mode": settings.run_mode,
+        "block_seed": block_seed,
         "trial_id": trial_id,
         "condition": cond_id,
         "p_left": p_left,
@@ -70,7 +70,7 @@ def run_trial(
         onset_trigger=settings.triggers.get("pre_choice_fixation_onset"),
     ).to_dict(trial_data)
 
-    # Phase 2: bandit_choice (Fixed Duration)
+    # Phase 2: bandit_choice (response-terminated)
     decision_duration = float(getattr(settings, "bandit_choice_duration", 2.5))
     choice = (
         make_unit(unit_label="bandit_choice")
@@ -130,11 +130,13 @@ def run_trial(
         trigger_runtime.send(settings.triggers.get("bandit_choice_forced"))
 
     side = "left" if resp_key == left_key else "right"
-    rt = choice.get_state("rt", None)
+    rt = choice.get_state("rt", None) if choice_made else None
 
     choice.set_state(
-        choice_key=resp_key,
-        choice_side=side,
+        choice_key=resp_key if choice_made else None,
+        choice_side=side if choice_made else None,
+        effective_key=resp_key,
+        effective_side=side,
         choice_made=choice_made,
         choice_forced=choice_forced,
     ).to_dict(trial_data)
@@ -150,7 +152,7 @@ def run_trial(
         .add_stim(stim_bank.get("machine_left_label"))
         .add_stim(stim_bank.get("machine_right_label"))
         .add_stim(stim_bank.get(highlight_id))
-        .add_stim(stim_bank.get_and_format("target_prompt", choice_label=choice_label))
+        .add_stim(stim_bank.get_and_format("forced_prompt" if choice_forced else "target_prompt", choice_label=choice_label))
     )
     set_trial_context(
         confirm,
@@ -218,9 +220,15 @@ def run_trial(
     # Canonical trial-level columns required by QA/trace contracts.
     trial_data.update(
         {
-            "choice_key": resp_key,
-            "choice_side": side,
+            "choice_key": resp_key if choice_made else None,
+            "choice_side": side if choice_made else None,
+            "effective_key": resp_key,
+            "effective_side": side,
             "choice_rt": rt,
+            "choice_made": choice_made,
+            "choice_forced": choice_forced,
+            "effective_prob": p_left if side == "left" else p_right,
+            "choice_prob": (p_left if side == "left" else p_right) if choice_made else None,
             "reward_win": win_outcome,
             "reward_delta": delta,
             "total_score": total,
