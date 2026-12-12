@@ -35,6 +35,8 @@ def run_trial(
     trial_data = {
         "subject_id": settings.subject_id,
         "run_mode": settings.run_mode,
+        "synthetic_fixture": settings.synthetic_fixture,
+        "schedule_seed": block_seed,
         "block_seed": block_seed,
         "trial_id": trial_id,
         "condition": cond_id,

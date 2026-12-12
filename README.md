@@ -9,7 +9,7 @@
 | URL / Repository | https://github.com/TaskBeacon/T000020-one-armed-bandit |
 | Short Description | Two-option bandit learning task with block-wise probability reversals. |
 | Created By | TaskBeacon |
-| Date Updated | 2026-12-12 |
+| Date Updated | 2026-12-13 |
 | PsyFlow Version | 0.1.9 |
 | PsychoPy Version | 2025.1.1 |
 | Modality | Behavior |
@@ -114,6 +114,12 @@ The historical One-Armed Bandit title identifies a two-option bandit with blockw
 Native onset codes are 20, 30, 40, 50/51 and 60. Left/right responses use 31/32 and a timeout uses 33 followed by imputation marker 34. The default driver is mock.
 
 On timeout, choice_key, choice_side, choice_rt and choice_prob are empty. Analyze voluntary decisions using choice_made. The effective_key, effective_side and effective_prob fields include system selections for scoring. Preserve these outcomes when modeling feedback history. The bundled recording predates the revised instructions. Leave voice playback disabled until it is replaced. The shared seed is 2025. For trial_seed = 1000 × block_seed + trial_id, the reward draw uses seed +31 and random imputation uses +100000000. The sampler sees true probabilities for testing and is not a behavioral fit.
+
+### f. Run profiles
+
+Use `python main.py human` for four blocks of 40. The left reward probabilities are .75, .25, .65 and .35. Right probabilities are complementary. The task checks mode, timing, payoff, keys and reversal order before registration. Archived narration cannot be enabled.
+
+Use `psyflow-qa . --config config/config_qa.yaml --no-maturity-update` or `python main.py sim --config config/config_sampler_sim.yaml`. QA, scripted simulation and sampled simulation run two blocks of six with a 1.2 s response window. Output files are `outputs/qa/qa_trace.csv`, `outputs/sim/sim_trace.csv` and `outputs/sim_sampler/sim_trace.csv`. Reruns replace these traces. Keep only rows with `run_mode=human` and `synthetic_fixture=false` for participant analysis. Each row includes subject_id and schedule_seed, the actual block seed.
 
 ## 4. Methods (for academic publication)
 

@@ -2,6 +2,32 @@ from __future__ import annotations
 from typing import Optional
 import random
 
+
+def validate_profile(raw, mode):
+    """Reject short runs at registration and reject drift from the declared protocol."""
+    flags = {key for key in ("qa", "sim") if key in raw}
+    if mode not in ("human", "qa", "sim") or flags != (set() if mode == "human" else {mode}):
+        raise ValueError("Configuration does not match the requested run mode")
+    task = raw["task"]
+    blocks, size = (4, 40) if mode == "human" else (2, 6)
+    if (task["total_blocks"], task["trial_per_block"], task["total_trials"]) != (blocks, size, blocks * size):
+        raise ValueError("Unexpected bandit profile length")
+    generation = raw["condition_generation"]
+    labels, pairs = block_conditions(generation["block_probabilities"], blocks)
+    expected = [(.75, .25), (.25, .75), (.65, .35), (.35, .65)]
+    if [pairs[label] for label in labels] != expected[:blocks]:
+        raise ValueError("Block probabilities must follow the reversal schedule")
+    if (task["left_key"], task["right_key"], task["reward_win"], task["reward_loss"],
+            generation["no_choice_policy"]) != ("f", "j", 10, 0, "random"):
+        raise ValueError("Choice and reward settings conflict with instructions")
+    if task.get("voice_enabled"):
+        raise ValueError("Archived voice instructions do not describe timeout imputation")
+    durations = tuple(raw["timing"][stage + "_duration"] for stage in (
+        "pre_choice_fixation", "bandit_choice", "choice_confirmation", "outcome_feedback", "iti"))
+    if durations != ((.5, 2.5, .4, .8, .6) if mode == "human" else (.3, 1.2, .2, .4, .3)):
+        raise ValueError("Unexpected timing for bandit profile")
+
+
 class RewardTracker:
     """Tracks cumulative reward across trials."""
     def __init__(self, initial_reward: int = 0):

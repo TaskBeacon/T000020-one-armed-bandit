@@ -31,3 +31,31 @@ def test_forced_side_controls_payoff():
     assert utils["get_fallback_choice"]("right", "f", "j", fallback) == "j"
     assert utils["draw_bandit_reward"](0, 1, "right", reward)
     assert not utils["draw_bandit_reward"](0, 1, "left", reward)
+
+
+@pytest.mark.parametrize("suffix,mode", [
+    ("", "human"), ("_qa", "qa"), ("_scripted_sim", "sim"), ("_sampler_sim", "sim"),
+])
+def test_profile_separation(suffix, mode):
+    raw = yaml.safe_load((ROOT / "config" / f"config{suffix}.yaml").read_text(encoding="utf8"))
+    utils["validate_profile"](raw, mode)
+    for other in {"qa", "sim", "human"} - {mode}:
+        with pytest.raises(ValueError):
+            utils["validate_profile"](raw, other)
+    if mode == "qa":
+        assert not raw["qa"]["enable_scaling"]
+        assert {"synthetic_fixture", "schedule_seed", "trial_seed"} <= set(
+            raw["qa"]["acceptance_criteria"]["required_columns"])
+    raw["condition_generation"]["block_probabilities"].reverse()
+    with pytest.raises(ValueError, match="schedule"):
+        utils["validate_profile"](raw, mode)
+
+
+@pytest.mark.parametrize("field,bad", [
+    ("total_trials", 12), ("reward_win", 20), ("left_key", "j"), ("voice_enabled", True),
+])
+def test_inconsistent_protocol_rejected(field, bad):
+    raw = yaml.safe_load((ROOT / "config/config.yaml").read_text(encoding="utf8"))
+    raw["task"][field] = bad
+    with pytest.raises(ValueError):
+        utils["validate_profile"](raw, "human")

@@ -5,6 +5,7 @@ All notable development changes for `T000020-one-armed-bandit` are documented he
 ## [Unreleased]
 
 ### Changed
+- 2026-12-13. Validate profile, reversal order and scoring before registration. Disable outdated narration and remove repeated QA timing scaling. Export synthetic status and schedule seed.
 - 2026-12-12. Separate observed and imputed choices, isolate random draws, export seed and session fields, correct cumulative block feedback and exercise two simulated omissions.
 - Refactored `src/utils.py`: Removed adaptive RT logic; introduced `RewardTracker` for separate scoring logic and moved static schedule generation to `generate_bandit_schedule`.
 - Refactored `src/run_trial.py` to contain logic for a single trial with fixed durations, aligned with `task_logic_audit.md`.

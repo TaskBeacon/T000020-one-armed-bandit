@@ -243,8 +243,8 @@ condition_generation:
   no_choice_policy: random
 qa:
   output_dir: outputs/qa
-  enable_scaling: true
-  timing_scale: 0.15
+  enable_scaling: false
+  timing_scale: 1.0
   min_frames: 1
   strict: false
   max_wait_s: 10.0
@@ -255,6 +255,9 @@ qa:
     - block_id
     - subject_id
     - run_mode
+    - synthetic_fixture
+    - schedule_seed
+    - trial_seed
     - choice_forced
     - choice_made
     - choice_prob

@@ -23,6 +23,7 @@ from psyflow import (
 )
 
 from src import RewardTracker, block_conditions, run_trial
+from src.utils import validate_profile
 
 MODES = ("human", "qa", "sim")
 DEFAULT_CONFIG_BY_MODE = {
@@ -33,10 +34,11 @@ DEFAULT_CONFIG_BY_MODE = {
 
 
 def run(options: TaskRunOptions):
-    """Run One-Armed Bandit task in human/qa/sim mode with one auditable flow."""
+    """Run the two-option reversal task."""
     task_root = Path(__file__).resolve().parent
     cfg = load_config(str(options.config_path), extra_keys=["condition_generation"])
-    
+    validate_profile(cfg["raw"], options.mode)
+
     output_dir: Path | None = None
     runtime_scope = nullcontext()
     runtime_ctx = None
@@ -64,16 +66,13 @@ def run(options: TaskRunOptions):
             settings.save_path = str(output_dir)
         settings.add_subinfo(subject_data)
         settings.run_mode = options.mode
+        settings.synthetic_fixture = options.mode != "human"
         reset_trial_counter()
-        if options.mode == "sim":
-            settings.res_file = str(output_dir / "sim_trace.csv")
-
-        # In QA mode, force deterministic artifact locations.
-        if options.mode == "qa" and output_dir is not None:
+        if output_dir is not None:
             output_dir.mkdir(parents=True, exist_ok=True)
-            settings.res_file = str(output_dir / "qa_trace.csv")
-            settings.log_file = str(output_dir / "qa_psychopy.log")
-            settings.json_file = str(output_dir / "qa_settings.json")
+            settings.res_file = str(output_dir / f"{options.mode}_trace.csv")
+            settings.log_file = str(output_dir / f"{options.mode}_psychopy.log")
+            settings.json_file = str(output_dir / f"{options.mode}_settings.json")
 
         # 4. Task-specific static behavior config (not an adaptive controller)
         condition_generation = cfg.get("condition_generation_config", {})
@@ -96,9 +95,6 @@ def run(options: TaskRunOptions):
 
         # 7. Setup stimulus bank
         stim_bank = StimBank(win, cfg["stim_config"])
-        use_voice = options.mode == "human" and settings.voice_enabled
-        if use_voice:
-            stim_bank = stim_bank.convert_to_voice("instruction_text")
         stim_bank = stim_bank.preload_all()
 
         # 8. Setup tracker
@@ -110,8 +106,6 @@ def run(options: TaskRunOptions):
         instr = StimUnit("instruction_text", win, kb, runtime=trigger_runtime).add_stim(
             stim_bank.get("instruction_text")
         )
-        if use_voice:
-            instr.add_stim(stim_bank.get("instruction_text_voice"))
         instr.wait_and_continue()
 
         all_data = []
@@ -160,10 +154,11 @@ def run(options: TaskRunOptions):
         pd.DataFrame(all_data).to_csv(settings.res_file, index=False)
         StimUnit("goodbye", win, kb, runtime=trigger_runtime).add_stim(
             stim_bank.get_and_format("good_bye", total_score=reward_tracker.cumulative_reward)
-        ).wait_and_continue(terminate=True)
+        ).wait_and_continue()
 
         trigger_runtime.send(settings.triggers.get("exp_end"))
         trigger_runtime.close()
+        win.close()
         core.quit()
 
 
